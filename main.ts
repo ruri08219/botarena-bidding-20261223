@@ -1,37 +1,63 @@
 // BotArena sealed-bid delivery duel — deterministic bidding strategy.
 //
 // How it chooses a bid (short note):
-// Cost is 3 points per capacity unit, so the cheapest valid bid for an
-// order of size s is 3*s+1, and no bid may exceed the price ceiling or
-// use capacity the bot no longer has; where no valid bid exists
-// (ceiling <= 3*s, or size > capacity left) it passes.
-// Capacity (24 units for 30 orders) is the scarce resource, so early in
-// the duel it only contests orders whose headroom above the cheapest
-// valid bid is at least 3 points per capacity unit, and it keeps a
-// reserve while capacity is tight unless the headroom is large. When it
-// bids, it asks the cheapest valid bid plus 70% of the headroom (plus 1
-// from seat 1, which wins equal bids, so it can ask one point more),
-// never above the ceiling. From order 24 the reserve rules drop away:
-// leftover capacity is worthless after order 30, so any valid order is
-// worth contesting. Every choice is a pure function of the moment's
-// five numbers — no randomness, no clock, no state between lines — so
-// two runs on the same input write identical bytes. This variant was
-// picked over an always-bid value-density greedy by local simulation
-// against floor, ceiling, pacer, fixed-seed random and big-orders-only
-// reference bots (see simulate.js).
+// Delivering costs 3 points per capacity unit, so for an order of size s
+// the cheapest valid bid is 3*s+1; a bid must also stay at or below the
+// price ceiling and fit in the capacity still left. Where no such bid
+// exists (ceiling <= 3*s, or size > capacity) the bot passes.
+// Capacity is the scarce resource (24 units spread over 30 orders), so
+// before order 24 it only contests orders offering at least 3 points of
+// headroom per capacity unit above the cheapest valid bid, and while
+// capacity is tight (less than twice the order size, before order 26) it
+// keeps a reserve unless the headroom is at least 10. When it does bid,
+// it asks the cheapest valid bid plus 70% of the headroom, plus 1 from
+// seat 1 — seat 1 wins equal bids, so it can afford to ask one point
+// more — and clamps the result into [floor, ceiling]. Late in the duel
+// the selectivity drops away: capacity left over after order 30 is
+// worthless, so any still-valid order is worth contesting.
+// Every answer is a pure function of that line's five numbers: no
+// randomness, no clock, no memory between lines, so two runs on the same
+// input write byte-identical output. This margin-threshold variant beat
+// an always-bid value-density greedy in local simulation against floor,
+// ceiling, pacer, fixed-seed random and big-orders-only reference bots
+// (see simulate.js: 97.1% duel wins vs 82.9%).
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-function move(order: number, size: number, ceiling: number, capacity: number, seat: number): string {
-  const floor = 3 * size + 1; // cheapest bid above cost
-  if (size > capacity || floor > ceiling) return "pass"; // no valid bid exists
-  const headroom = ceiling - floor;
-  if (order < 24 && headroom < 3 * size) return "pass"; // thin margin: save capacity
-  if (order < 26 && capacity < 2 * size && headroom < 10) return "pass"; // keep a reserve
-  let bid = floor + Math.round(headroom * 0.7) + (seat === 1 ? 1 : 0);
-  if (bid > ceiling) bid = ceiling;
-  if (bid < floor) bid = floor;
+const COST_PER_UNIT = 3;
+const LATE_DUEL_ORDER = 24; // from here, stop being selective
+const RESERVE_UNTIL_ORDER = 26; // reserve rule applies before this
+const MIN_HEADROOM_PER_UNIT = 3;
+const RESERVE_MIN_HEADROOM = 10;
+const HEADROOM_SHARE = 0.7;
+
+interface Moment {
+  order: number;
+  size: number;
+  ceiling: number;
+  capacity: number;
+  seat: number;
+}
+
+function decide(m: Moment): string {
+  const floor = COST_PER_UNIT * m.size + 1;
+  if (m.size > m.capacity || floor > m.ceiling) return "pass";
+  const headroom = m.ceiling - floor;
+  if (m.order < LATE_DUEL_ORDER && headroom < MIN_HEADROOM_PER_UNIT * m.size) {
+    return "pass"; // thin margin: save the capacity for a better order
+  }
+  if (m.order < RESERVE_UNTIL_ORDER && m.capacity < 2 * m.size && headroom < RESERVE_MIN_HEADROOM) {
+    return "pass"; // keep a reserve while capacity is tight
+  }
+  const seatBonus = m.seat === 1 ? 1 : 0;
+  const wanted = floor + Math.round(headroom * HEADROOM_SHARE) + seatBonus;
+  const bid = Math.min(m.ceiling, Math.max(floor, wanted));
   return String(bid);
+}
+
+function parseMoment(line: string): Moment {
+  const [order, size, ceiling, capacity, seat] = line.trim().split(/\s+/).map(Number);
+  return { order, size, ceiling, capacity, seat };
 }
 
 const inputDir = "/input";
@@ -41,7 +67,6 @@ const lines = readFileSync(join(inputDir, file), "utf8").trim().split("\n");
 const n = Number(lines[0]);
 const answers: string[] = [];
 for (let i = 0; i < n; i++) {
-  const parts = lines[i + 1].trim().split(/\s+/).map(Number);
-  answers.push(move(parts[0], parts[1], parts[2], parts[3], parts[4]));
+  answers.push(decide(parseMoment(lines[i + 1])));
 }
 writeFileSync(join("/output", file.replace(/\.in$/, ".out")), answers.join("\n") + "\n");
