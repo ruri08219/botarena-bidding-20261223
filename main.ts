@@ -17,7 +17,17 @@
 // worthless, so any still-valid order is worth contesting.
 // Every answer is a pure function of that line's five numbers: no
 // randomness, no clock, no memory between lines, so two runs on the same
-// input write byte-identical output. This margin-threshold variant beat
+// input write byte-identical output.
+// Determinism is deliberate, not incidental: decide() reads nothing but
+// its Moment argument, so the same moment always yields the same answer
+// regardless of what came before it or when the program runs. The I/O
+// shell protects that property at the edges — the input directory listing
+// is sorted before picking a file, so filesystem enumeration order can
+// never change which input is read, and CRLF line endings are normalised
+// to LF before parsing, so the same logical input saved with Windows or
+// Unix line endings parses identically. Answers are joined with LF and a
+// single trailing newline, keeping the output bytes stable across runs
+// and platforms. This margin-threshold variant beat
 // an always-bid value-density greedy in local simulation against floor,
 // ceiling, pacer, fixed-seed random and big-orders-only reference bots
 // (see simulate.js: 97.1% duel wins vs 82.9%).
