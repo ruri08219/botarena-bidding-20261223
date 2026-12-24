@@ -39,16 +39,34 @@ interface Moment {
   seat: number;
 }
 
+// Selectivity predicates, split out so each pass rule states its reason.
+// Both only decline an otherwise-valid order; neither changes the bid
+// asked when the bot does contest an order.
+
+// Early on, capacity spent on a thin margin cannot be spent later on a
+// richer order, so require a minimum headroom per capacity unit until
+// the late duel, when leftover capacity stops having option value.
+function isThinMarginEarly(m: Moment, headroom: number): boolean {
+  return m.order < LATE_DUEL_ORDER && headroom < MIN_HEADROOM_PER_UNIT * m.size;
+}
+
+// While remaining capacity could not cover even two orders of this size,
+// hold a reserve for a later high-headroom order unless this order's
+// headroom is already large enough to justify spending down.
+function shouldKeepReserve(m: Moment, headroom: number): boolean {
+  return (
+    m.order < RESERVE_UNTIL_ORDER &&
+    m.capacity < 2 * m.size &&
+    headroom < RESERVE_MIN_HEADROOM
+  );
+}
+
 function decide(m: Moment): string {
   const floor = COST_PER_UNIT * m.size + 1;
   if (m.size > m.capacity || floor > m.ceiling) return "pass";
   const headroom = m.ceiling - floor;
-  if (m.order < LATE_DUEL_ORDER && headroom < MIN_HEADROOM_PER_UNIT * m.size) {
-    return "pass"; // thin margin: save the capacity for a better order
-  }
-  if (m.order < RESERVE_UNTIL_ORDER && m.capacity < 2 * m.size && headroom < RESERVE_MIN_HEADROOM) {
-    return "pass"; // keep a reserve while capacity is tight
-  }
+  if (isThinMarginEarly(m, headroom)) return "pass";
+  if (shouldKeepReserve(m, headroom)) return "pass";
   const seatBonus = m.seat === 1 ? 1 : 0;
   const wanted = floor + Math.round(headroom * HEADROOM_SHARE) + seatBonus;
   const bid = Math.min(m.ceiling, Math.max(floor, wanted));
