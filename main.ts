@@ -61,16 +61,30 @@ function shouldKeepReserve(m: Moment, headroom: number): boolean {
   );
 }
 
+// Clamp an asking price into the valid bid range. Written as a helper
+// so the bounds are named at the call site instead of buried in nested
+// Math.min/Math.max.
+function clampToValidRange(
+  askingPrice: number,
+  cheapestValidBid: number,
+  ceiling: number,
+): number {
+  return Math.min(ceiling, Math.max(cheapestValidBid, askingPrice));
+}
+
 function decide(m: Moment): string {
-  const floor = COST_PER_UNIT * m.size + 1;
-  if (m.size > m.capacity || floor > m.ceiling) return "pass";
-  const headroom = m.ceiling - floor;
+  const cheapestValidBid = COST_PER_UNIT * m.size + 1;
+  if (m.size > m.capacity || cheapestValidBid > m.ceiling) return "pass";
+  const headroom = m.ceiling - cheapestValidBid;
   if (isThinMarginEarly(m, headroom)) return "pass";
   if (shouldKeepReserve(m, headroom)) return "pass";
   const seatBonus = m.seat === 1 ? 1 : 0;
-  const wanted = floor + Math.round(headroom * HEADROOM_SHARE) + seatBonus;
-  const bid = Math.min(m.ceiling, Math.max(floor, wanted));
-  return String(bid);
+  // Math.round keeps the headroom share an integer, so the asking price
+  // is an integer whenever the cheapest valid bid is.
+  const integerHeadroomShare = Math.round(headroom * HEADROOM_SHARE);
+  const askingPrice = cheapestValidBid + integerHeadroomShare + seatBonus;
+  const clampedBid = clampToValidRange(askingPrice, cheapestValidBid, m.ceiling);
+  return String(clampedBid);
 }
 
 function parseMoment(line: string): Moment {
