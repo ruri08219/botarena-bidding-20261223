@@ -61,9 +61,15 @@ function parseMoment(line: string): Moment {
 }
 
 const inputDir = "/input";
-const file = readdirSync(inputDir).find((name) => name.endsWith(".in"));
+// Sort so the chosen file never depends on directory listing order.
+const file = readdirSync(inputDir)
+  .filter((name) => name.endsWith(".in"))
+  .sort()[0];
 if (!file) throw new Error("no input file");
-const lines = readFileSync(join(inputDir, file), "utf8").trim().split("\n");
+const lines = readFileSync(join(inputDir, file), "utf8")
+  .replace(/\r\n/g, "\n")
+  .trim()
+  .split("\n");
 const n = Number(lines[0]);
 const answers: string[] = [];
 for (let i = 0; i < n; i++) {
